@@ -1,232 +1,94 @@
-# Financial Reasoning Eval Benchmark
+# fin-reasoning-eval
 
-![Python](https://img.shields.io/badge/python-3.11+-3776AB?style=flat&logo=python&logoColor=white)
-![Gradio](https://img.shields.io/badge/Gradio-F97316?style=flat&logo=gradio&logoColor=white)
-![HuggingFace](https://img.shields.io/badge/HuggingFace-FFD21E?style=flat&logo=huggingface&logoColor=black)
-![Anthropic](https://img.shields.io/badge/Anthropic-191919?style=flat&logo=anthropic&logoColor=white)
-![OpenAI](https://img.shields.io/badge/OpenAI-412991?style=flat&logo=openai&logoColor=white)
+A test of how well AI models reason about investments. It has two parts:
 
-A test suite for evaluating how well AI models handle finance reasoning problems — valuation, risk, portfolio math, and accounting. You give it a model, it runs 360 graded problems, and returns accuracy scores by category and difficulty level.
+- **168 computed problems** on earnings, accounting, valuation, catalysts, portfolio construction, risk and performance attribution. Code computes every answer from the figures in the question.
+- **24 judgment cases** that ask for a decision and the reasoning behind it. A 10-point rubric grades each one.
 
-This is a continually developed project. Problem categories, evaluation methods, and model coverage expand over time as new financial reasoning challenges are identified.
+Most settings are healthcare and biotech long/short equity.
 
-**Key questions this project answers:**
-- *How well does this AI model handle finance reasoning problems?*
-- *Which financial concepts are hardest for LLMs, and at what difficulty level do they break down?*
+## What a wrong answer tells you
 
-## Quick Start
+Each computed problem lists three named mistakes and the number each one produces. When a model gives that number, the score report names the mistake.
 
-### Using `run.sh` (recommended)
+> Holloway Devices is about to start a Phase 3 trial that costs $60M, paid today. Results come in 3 years. With a 45% chance of success, the drug would then be worth $1,300M at that date. Otherwise it is worth nothing. At a 10% discount rate, what is the program worth today?
 
-```bash
-chmod +x run.sh
+| Answer | What happened |
+|---|---|
+| **$380M** | Correct |
+| $413M | Applied the success odds to the trial cost too |
+| $917M | Did not apply the success odds |
+| $525M | Did not discount |
 
-./run.sh setup                            # Create venv & install deps
-./run.sh test                             # Verify everything works
-./run.sh eval claude-sonnet-4 test 50     # Evaluate a model
-```
+The judgment cases are in [docs/judgment-cases.md](docs/judgment-cases.md), with reference answers and rubrics.
 
-| Command | What It Does |
-|---------|-------------|
-| `./run.sh` | Full pipeline: setup → tests → model evaluation |
-| `./run.sh setup` | Creates venv, installs deps, checks `.env` config |
-| `./run.sh test` | Runs all 7 test suites (generators, metrics, leaderboard, pipeline) |
-| `./run.sh generate [N]` | Regenerates N problems + merges advanced curated problems + HuggingFace export |
-| `./run.sh eval MODEL [SPLIT] [LIMIT]` | Evaluates any supported model against the benchmark |
-| `./run.sh leaderboard` | Launches the Gradio web UI |
-| `./run.sh help` | Shows usage, examples, and all supported models |
-
-### Manual Installation
+## Use it
 
 ```bash
-# Create virtual environment
-python3 -m venv venv
-source venv/bin/activate
+git clone https://github.com/bdschi1/fin-reasoning-eval.git
+cd fin-reasoning-eval
+pip install -e ".[anthropic]"        # or ".[openai]", which also covers Ollama and Hugging Face
 
-# Install dependencies
-pip install -r requirements.txt
+python -m finreason run --provider anthropic --model MODEL --out answers.jsonl
+python -m finreason score answers.jsonl
 ```
 
-### Run Evaluation
+Any other system works too. Export the prompts, collect replies as `{"id": ..., "response": ...}` lines, then score the file:
 
 ```bash
-# Evaluate Claude Sonnet 4
-python3 runners/run_evaluation.py --model claude-sonnet-4 --limit 50
-
-# Evaluate with full test set
-python3 runners/run_evaluation.py --model claude-sonnet-4
-
-# Evaluate OpenAI models
-python3 runners/run_evaluation.py --model gpt-4.1 --split test
-python3 runners/run_evaluation.py --model o3 --split test --limit 50
-
-# Filter by category or difficulty
-python3 runners/run_evaluation.py --model claude-sonnet-4 --difficulties hard expert --limit 10
-    --categories dcf_sanity_check accounting_red_flag \
-    --difficulties hard expert
+python -m finreason prompts --out prompts.jsonl
+python -m finreason score answers.jsonl
 ```
 
-### Python API
+`--mode open` asks for a number and is the default. `--mode choice` uses the same problems with four options.
 
-```python
-from evaluation import load_benchmark
-from runners.anthropic_runner import create_anthropic_runner
-
-# Load the benchmark
-dataset = load_benchmark(split="test")
-print(f"Loaded {len(dataset)} problems")
-
-# Filter by category
-dcf_problems = load_benchmark(
-    split="test",
-    categories=["dcf_sanity_check"]
-)
-
-# Create a runner and evaluate
-runner = create_anthropic_runner(model="claude-sonnet-4")
-```
-
-## How It Works
-
-### Overview
-
-This benchmark contains **360 curated finance reasoning problems** across seven categories, emphasizing challenging problems that require deep financial knowledge and analytical reasoning.
-
-| Category | Count | Description | Example Tasks |
-|----------|-------|-------------|---------------|
-| **Earnings Surprises** | 61 | Analyzing quarterly earnings | Beat/miss calculations, guidance analysis, earnings drift |
-| **DCF Sanity Checks** | 59 | Validating valuation models | Terminal growth, WACC consistency, scenario analysis |
-| **Accounting Red Flags** | 59 | Detecting accounting issues | Revenue recognition, accrual anomalies, cash flow divergence |
-| **Catalyst Identification** | 53 | Identifying stock catalysts | Event timing, risk isolation, crowding analysis |
-| **Formula Audit** | 63 | Finding model errors | Beta neutrality pitfalls, factor exposure, estimation error |
-| **Financial Statement** | 60 | Analyzing financials | Ratio analysis, margin trends, working capital |
-| **Risk Assessment** | 5 | Evaluating portfolio risk | Drawdown probability, vol-of-vol, correlation stress, liquidity risk, position-level metrics |
-
-The Risk Assessment category covers five sub-areas: drawdown probability (max drawdown estimation, conditional recovery, leverage amplification), volatility-of-volatility (vol regime detection, VIX term structure, dispersion-correlation disconnect), correlation stress (crisis correlation breakdown, stock-bond regime shift, factor correlation during stress), liquidity risk (position exit horizon, small-cap illiquidity, crowding spirals), and position-level risk metrics (Kelly criterion, VaR vs Expected Shortfall, beta-adjusted exposure).
-
-#### Difficulty Distribution
-
-| Difficulty | Count | Percentage | Description |
-|------------|-------|------------|-------------|
-| **Hard** | 128 | 36% | Subtle issues requiring careful analysis |
-| **Medium** | 116 | 32% | Requires solid financial knowledge |
-| **Expert** | 40 | 11% | Complex, multi-factor problems |
-| **Easy** | 76 | 21% | Baseline problems for sanity checks |
-
-#### Advanced Problem Types
-
-The benchmark includes 60 curated advanced problems covering:
-- **Alpha/Beta Separation** - Distinguishing idiosyncratic vs. systematic returns
-- **Factor Models** - Multi-factor attribution, momentum, volatility factors
-- **Position Sizing** - Risk budgeting, conviction-based sizing
-- **Risk Decomposition** - Tracking error, beta-neutrality pitfalls
-- **Portfolio Construction** - Mean-variance optimization, constraints, capacity
-- **Performance Attribution** - Drawdown analysis, process vs. outcome evaluation
-
-### Dataset Format
-
-Each problem has `id`, `category`, `difficulty`, `question`, `context`, `answer_type`, `correct_answer`, `answer_options`, `explanation`, `reasoning_steps`, and `tags`. Available as local JSON splits (train/val/test) or via HuggingFace Hub (`bdschi1/financial-reasoning-eval`).
-
-### Evaluation Metrics
-
-#### Primary Metrics
-
-- **Overall Accuracy** - Percentage of correct answers
-- **Category Accuracy** - Breakdown by problem category
-- **Difficulty Accuracy** - Breakdown by difficulty level
-
-#### Additional Metrics
-
-- **Reasoning Quality** - Assessment of step-by-step reasoning
-- **Latency** - Response time per problem
-- **Token Usage** - Tokens consumed per evaluation
-
-### Sample Results
-
-#### Baseline: Claude 3 Haiku (50 problems)
-
-| Metric | Score |
-|--------|-------|
-| Overall Accuracy | 64.0% |
-| Earnings Surprise | 100.0% |
-| Financial Statement | 75.0% |
-| Catalyst Identification | 66.7% |
-| DCF Sanity Check | 60.0% |
-| Formula Audit | 53.8% |
-| Accounting Red Flag | 44.4% |
-
-### Configuration
-
-#### Environment Variables
-
-Create a `.env` file with your API keys:
+For the judgment cases, grade with a model, by hand, or both, and measure how far the two agree:
 
 ```bash
-ANTHROPIC_API_KEY=***REDACTED***...
-OPENAI_API_KEY=sk-...
-HF_API_KEY=hf_...
+python -m finreason run --track judgment --provider anthropic --model MODEL --out cases.jsonl
+python -m finreason grade cases.jsonl --provider openai --model GRADER --out grades.json
+python -m finreason sheet cases.jsonl --out sheet.csv      # fill in the y/n column
+python -m finreason agreement sheet.csv grades.json
 ```
 
-#### Supported Models
+## How it was built
 
-| Provider | Models | Status |
-|----------|--------|--------|
-| Anthropic | claude-opus-4, claude-sonnet-4, claude-haiku-3.5 | Current |
-| Anthropic | claude-3.5-sonnet, claude-3-opus, claude-3-haiku | Legacy |
-| OpenAI | gpt-4.1, gpt-4.1-mini, o3, o4-mini | Current |
-| OpenAI | gpt-4o, gpt-4-turbo, o1 | Legacy |
-| HuggingFace | llama-4-scout, llama-3.3-70b, deepseek-r1, qwen2.5-72b | Via API |
+| Question | Answer |
+|---|---|
+| Where do the answers come from? | Code computes them from the stated figures. The automated tests rebuild every file and fail if one differs. |
+| Can a model score by guessing? | Barely. On the multiple-choice test form, always picking the longest option scores 24%, and the best simple rule scores 35%. Chance is 25%. |
+| Are test problems reworded practice problems? | No. Each of the 42 designs sits wholly in `dev` (10) or `test` (32). Each has four versions with different figures. |
+| How is uncertainty reported? | The 95% interval resamples designs, because four versions of one design are not independent. |
+| What happens when a call fails? | The run stops. A failed call is never scored as a wrong answer. |
+| Who adds up rubric points? | Code does. The grader only marks each criterion met or not met. A critical error caps the score at 3. |
+| Was the key checked? | By AI, so far. Three separate Claude sessions each solved one version of all 42 designs without the key, and all 126 answers matched. Reviewers' comments led to changes after the first two runs. The third used the released version. No outside person has reviewed it yet. |
+| Do the rubrics tell good from weak? | In one trial, 24 careful answers averaged 9.8 of 10 and 24 plausible but flawed answers averaged 2.1. The grader was not told which was which. Claude wrote and graded both sets, so read this as a sanity check. Seven rubrics were adjusted afterward. |
+| Was AI used? | Yes. Claude drafted the problems, cases and code under the maintainer's direction. |
 
-### Use Cases
+## Limits
 
-#### Model Evaluation
+- No model results are published here yet.
+- The model grader has not been compared with a human grader. Use `agreement` before you rely on it.
+- Companies and figures are invented and simplified. A high score does not show that a model can run a portfolio.
+- The keys are public, so a model trained after release may have seen them. Change `SEED` in `finreason/build.py` to draw new figures.
+- Computed problems test method and arithmetic. The judgment cases are fewer and depend more on the grader.
 
-```python
-# Compare models on specific categories
-for model in ["claude-sonnet-4", "gpt-4.1", "o3"]:
-    results = evaluate_model(
-        model,
-        categories=["dcf_sanity_check"],
-        difficulties=["hard", "expert"]
-    )
-    print(f"{model}: {results['overall_accuracy']:.1%}")
-```
+## Version 1
 
-#### Research Applications
+Version 2 replaces the first 360 problems. An audit found 20 wrong keys, 16 questions that could not be answered from what was given, and 46 duplicates. The scorer also marked most bare-letter answers wrong. **Do not use version 1 results.** [CHANGES.md](CHANGES.md) has the details.
 
-- Evaluate domain adaptation for financial LLMs
-- Analyze which financial concepts are hardest for LLMs
-- Compare model performance across difficulty levels
-- Study reasoning quality on complex financial problems
-
-## Architecture
+## Files
 
 ```
-fin-reasoning-eval/
-├── problems/           # Problem schema, advanced/quant/risk assessment curated sets
-├── generators/         # Per-category problem generators (earnings, DCF, accounting, etc.)
-├── evaluation/         # Dataset loader, scoring metrics, rubric scoring, FLaME alignment
-├── runners/            # LLM runner base + provider runners (Anthropic, OpenAI, HuggingFace, Ollama)
-├── leaderboard/        # Leaderboard system and submission handling
-├── spaces/             # Gradio app for HuggingFace Spaces
-├── data/               # Generated benchmark JSON + HuggingFace export (train/val/test splits)
-└── results/            # Evaluation outputs (gitignored)
+finreason/designs.py     the 42 problem designs
+finreason/build.py       builds the computed problems
+finreason/score.py       reads answers and scores them
+finreason/judgment.py    rubric grading and grader agreement
+finreason/models.py      connects to model providers
+data/v2/                 the problems and cases
+tests/                   automated checks
 ```
 
-## Testing
+If you think a key or a rubric is wrong, please open an issue with the problem id and your number.
 
-```bash
-pytest tests/ -v
-```
-
-## Contributing
-
-Under active development. Contributions welcome — areas for improvement include additional problem categories, reasoning evaluation methods, LLM provider integrations, and financial domain coverage.
-
-## License
-
-MIT License - see LICENSE file for details.
-
----
-
-***Curiosity compounds. Rigor endures.***
+MIT License.

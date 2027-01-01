@@ -21,3 +21,6 @@ ignore = [
     "W292",  # no newline at end of file
     "W293",  # whitespace before ':'
 ]
+
+[lint.per-file-ignores]
+"tests/check_judgment_math.py" = ["E"]
