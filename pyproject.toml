@@ -1,0 +1,19 @@
+[project]
+name = "finreason"
+version = "2.0.0"
+description = "Finance problems with computed answers, named mistakes and graded judgment cases"
+requires-python = ">=3.11"
+readme = "README.md"
+license = { file = "LICENSE" }
+
+[project.optional-dependencies]
+anthropic = ["anthropic"]
+openai = ["openai"]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["finreason"]
